@@ -38,6 +38,7 @@ import (
 	logger "github.com/raymao96/komari/utils/log"
 	"github.com/raymao96/komari/utils/messageSender"
 	"github.com/raymao96/komari/utils/notifier"
+	"github.com/raymao96/komari/utils/tcplisten"
 	agent_runtime "github.com/raymao96/komari/web/agent"
 	"github.com/raymao96/komari/web/api"
 	"github.com/raymao96/komari/web/api/admin"
@@ -135,9 +136,6 @@ func (a *App) Bootstrap() error {
 	if err := normalizeSiteFactoryDefaults(); err != nil {
 		return fmt.Errorf("failed to normalize site factory defaults: %w", err)
 	}
-	if err := migrateLegacySiteDescription(); err != nil {
-		return fmt.Errorf("failed to migrate site description: %w", err)
-	}
 	if err := migrateAllowRemoteManagement(); err != nil {
 		return fmt.Errorf("failed to migrate remote management setting: %w", err)
 	}
@@ -176,27 +174,12 @@ func normalizeSiteFactoryDefaults() error {
 	}
 	migrated, _ := all[config.SiteFactoryDefaultsKey].(bool)
 	if !migrated {
-		if description, ok := all[config.DescriptionKey].(string); ok && config.IsLegacyDefaultDescription(description) {
-			updates[config.DescriptionKey] = config.DefaultSiteDescription
-		}
 		if pageSize, ok := configValueAsInt(all[config.AdminDefaultPageSizeKey]); ok && pageSize == 10 {
 			updates[config.AdminDefaultPageSizeKey] = config.AdminDefaultPageSize
 		}
 		updates[config.SiteFactoryDefaultsKey] = true
 	}
 	return config.SetMany(updates)
-}
-
-func migrateLegacySiteDescription() error {
-	all, err := config.GetAll()
-	if err != nil {
-		return err
-	}
-	description, ok := all[config.DescriptionKey].(string)
-	if !ok || !config.IsLegacyDefaultDescription(description) {
-		return nil
-	}
-	return config.Set(config.DescriptionKey, config.DefaultSiteDescription)
 }
 
 // migrateAllowRemoteManagement keeps remote management on for existing
@@ -458,7 +441,7 @@ func (a *App) RunInstallGuide() (bool, error) {
 	serverErr := make(chan error, 1)
 	logger.Infof("server", "First-run installation guide is available on %s", flags.Listen)
 	go func() {
-		if err := a.server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := serveHTTP(a.server); err != nil && err != http.ErrServerClosed {
 			serverErr <- err
 		}
 	}()
@@ -531,7 +514,7 @@ func (a *App) RunLegacyUpgrade(summary migrations.LegacyMonitoringSummary) (bool
 	serverErr := make(chan error, 1)
 	logger.Infof("server", "Legacy monitoring data requires the 1.2.7 upgrade wizard on %s", flags.Listen)
 	go func() {
-		if err := a.server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := serveHTTP(a.server); err != nil && err != http.ErrServerClosed {
 			serverErr <- err
 		}
 	}()
@@ -605,7 +588,7 @@ func (a *App) RunMetricStorageUpgrade(summary metric.SQLiteMigrationSummary) (bo
 	serverErr := make(chan error, 1)
 	logger.Infof("server", "Metric storage upgrade progress is available on %s", flags.Listen)
 	go func() {
-		if err := a.server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		if err := serveHTTP(a.server); err != nil && err != http.ErrServerClosed {
 			serverErr <- err
 		}
 	}()
@@ -829,7 +812,7 @@ func listenAndFinalizeStartup(
 	commitRestore func() error,
 	startBackground func() error,
 ) (net.Listener, error) {
-	listener, err := net.Listen("tcp", address)
+	listener, err := tcplisten.Listen("tcp", address)
 	if err != nil {
 		return nil, fmt.Errorf("listen: %w", err)
 	}
@@ -847,6 +830,18 @@ func listenAndFinalizeStartup(
 	}
 	closeOnError = false
 	return listener, nil
+}
+
+func serveHTTP(server *http.Server) error {
+	addr := server.Addr
+	if addr == "" {
+		addr = ":http"
+	}
+	listener, err := tcplisten.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return server.Serve(listener)
 }
 
 // Shutdown 优雅关闭：先停止接收新请求，再反序执行已登记的清理函数。
