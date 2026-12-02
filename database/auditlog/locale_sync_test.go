@@ -16,7 +16,7 @@ import (
 func TestCatalogMatchesAdminLocales(t *testing.T) {
 	root := localeRoot(t)
 	if root == "" {
-		t.Skip("Lite-web locales are not next to this module")
+		t.Skip("komari-web or Lite-web locales are not next to this module")
 	}
 	locales := loadLocales(t, root)
 	labels := parseTSMap(t, filepath.Join(root, "..", "..", "pages", "admin", "auditLogMessage.ts"), "SETTING_LABEL")
@@ -126,11 +126,27 @@ func localeRoot(t *testing.T) string {
 	if !ok {
 		t.Fatal("missing caller path")
 	}
-	root := filepath.Join(filepath.Dir(file), "..", "..", "..", "Lite-web", "src", "i18n", "locales")
-	if _, err := os.Stat(root); err != nil {
-		return ""
+	repoRoot := filepath.Join(filepath.Dir(file), "..", "..")
+	if envDir := strings.TrimSpace(os.Getenv("KOMARI_WEB_DIR")); envDir != "" {
+		candidates := []string{envDir}
+		if !filepath.IsAbs(envDir) {
+			candidates = append(candidates, filepath.Join(repoRoot, envDir))
+		}
+		for _, base := range candidates {
+			root := filepath.Join(base, "src", "i18n", "locales")
+			if info, err := os.Stat(root); err == nil && info.IsDir() {
+				return root
+			}
+		}
+		t.Fatalf("KOMARI_WEB_DIR %q does not contain src/i18n/locales", envDir)
 	}
-	return root
+	for _, name := range []string{"komari-web", "Lite-web"} {
+		root := filepath.Join(repoRoot, "..", name, "src", "i18n", "locales")
+		if info, err := os.Stat(root); err == nil && info.IsDir() {
+			return root
+		}
+	}
+	return ""
 }
 
 func parseTSMap(t *testing.T, path, name string) map[string]string {
