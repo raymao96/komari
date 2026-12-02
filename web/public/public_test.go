@@ -317,7 +317,11 @@ func TestCustomHTMLIsLimitedToPublicPages(t *testing.T) {
 		{path: "/manage"},
 	}
 
+	_, systemUIErr := fs.ReadFile(PublicFS, "systemUI/dist/index.html")
 	for _, tt := range tests {
+		if !tt.wantCustom && systemUIErr != nil {
+			t.Skip("system UI dist is injected by CI from Lite-web")
+		}
 		recorder := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodGet, tt.path, nil)
 		router.ServeHTTP(recorder, request)

@@ -13,7 +13,11 @@ import (
 
 // 测试GeoIP数据库的初始化和更新功能
 func TestMmdb(t *testing.T) {
-	geoip.CurrentProvider, _ = geoip.NewMaxMindGeoIPService()
+	provider, err := geoip.NewMaxMindGeoIPService()
+	if err != nil {
+		t.Skipf("MaxMind GeoIP database unavailable: %v", err)
+	}
+	geoip.CurrentProvider = provider
 	testIpAddr(t)
 }
 func TestIpApi(t *testing.T) {
@@ -45,6 +49,7 @@ func testIpAddr(t *testing.T) {
 		}
 	} else {
 		t.Errorf("GeoIP record is nil for IP %s", ipaddr)
+		return
 	}
 
 	t.Logf("IPv4:[%s]%s - %s", ipaddr, record.ISOCode, record.Name)
@@ -62,6 +67,7 @@ func testIpAddr(t *testing.T) {
 		}
 	} else {
 		t.Errorf("GeoIP record is nil for IPv6 %s", ipaddr)
+		return
 	}
 	t.Logf("IPv6:[%s]%s - %s", ipaddr, record.ISOCode, record.Name)
 }
